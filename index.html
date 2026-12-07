@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <!--
+    Le chemin de base est remplacé par la valeur de `--base-href` au build
+    (déploiement Vercel : racine « / »).
+  -->
+  <base href="/lycee-excellence-apk/">
+
+  <meta charset="UTF-8">
+  <meta content="IE=Edge" http-equiv="X-UA-Compatible">
+  <meta name="description" content="L'application officielle du Lycée de l'Excellence : Arène, classements, messageries et espace de gestion.">
+
+  <!-- Viewport : plein écran mobile, mise à l'échelle iOS/Android standard -->
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+
+  <!-- Couleur d'interface du navigateur/OS (thème sombre de l'app) -->
+  <meta name="theme-color" content="#07080C">
+
+  <!-- PWA installable (Android/desktop) -->
+  <meta name="mobile-web-app-capable" content="yes">
+
+  <!-- iOS : mode « application » quand ajoutée à l'écran d'accueil -->
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <meta name="apple-mobile-web-app-title" content="Lycée Excellence">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+
+  <!-- Favicon -->
+  <link rel="icon" type="image/png" href="favicon.png"/>
+
+  <title>Lycée de l'Excellence</title>
+  <link rel="manifest" href="manifest.json">
+  <!-- Voile de chargement web : fond noir de la marque SANS logo — le logo
+       n'apparaît qu'une fois, dans l'écran Splash Flutter (design 00.1).
+       Retour client : « double splash » (voile + écran personnalisé). -->
+  <style>
+    html, body { margin: 0; background: #07080C; }
+    #web-splash {
+      position: fixed; inset: 0; z-index: 1;
+      background: #07080C;
+    }
+    /* Bandeaux d'installation PWA (DOM, au-dessus du canvas Flutter) —
+       l'app reste 100 % interactive, seuls les bandeaux captent le doigt. */
+    #le-install-layer {
+      position: fixed; left: 0; right: 0; bottom: 0;
+      z-index: 2147483000;
+      pointer-events: none;
+      display: none;
+      padding: 12px 12px calc(12px + env(safe-area-inset-bottom));
+    }
+    #le-install-layer.visible { display: block; }
+    .le-install-card {
+      pointer-events: auto;
+      max-width: 460px; margin: 0 auto;
+      background: #10131C;
+      border: 1px solid rgba(229, 184, 75, 0.4);
+      border-radius: 14px;
+      padding: 14px 16px;
+      color: #F5F3EE;
+      font-family: -apple-system, 'Segoe UI', Roboto, sans-serif;
+      box-shadow: 0 8px 30px rgba(0, 0, 0, 0.55);
+    }
+    .le-install-card h3 {
+      margin: 0 0 6px; font-size: 14px; letter-spacing: 0.06em;
+      text-transform: uppercase; color: #E5B84B;
+    }
+    .le-install-card p { margin: 0; font-size: 13px; line-height: 1.5; color: #C9CFDD; }
+    .le-install-card b { color: #F5F3EE; font-weight: 600; }
+    .le-install-card .le-install-btn {
+      display: inline-block; margin-top: 10px; padding: 9px 16px;
+      background: #C8102E; color: #FFF; border: 0; border-radius: 9px;
+      font-size: 13px; font-weight: 600; cursor: pointer;
+    }
+    .le-install-close {
+      position: absolute; top: 8px; right: 10px;
+      background: none; border: 0; color: #8B93A6;
+      font-size: 18px; line-height: 1; cursor: pointer; padding: 4px;
+    }
+    .le-install-card { position: relative; }
+  </style>
+</head>
+<body>
+  <div id="web-splash"></div>
+
+  <!-- Bandeau « installer » PWA : iOS = consigne Safari (pas d'événement
+       natif), Android = bouton natif via beforeinstallprompt. Discret,
+       refermable, mémorisé — jamais intrusif pendant le jeu. -->
+  <div id="le-install-layer">
+    <div class="le-install-card">
+      <button class="le-install-close" id="le-install-close" aria-label="Fermer">&times;</button>
+      <h3 id="le-install-title"></h3>
+      <p id="le-install-text"></p>
+      <button class="le-install-btn" id="le-install-btn" style="display:none"></button>
+    </div>
+  </div>
+
+  <script>
+    window.addEventListener('flutter-first-frame', function () {
+      var splash = document.getElementById('web-splash');
+      if (splash) splash.remove();
+    });
+
+    /* ── MISE À JOUR WEB (appelée par l'app Flutter, update_gate.dart) ──
+       La nouvelle version est déjà servie par Vercel : on demande au
+       service worker Flutter de s'activer tout de suite (SKIP_WAITING),
+       puis on recharge. Garde-fou : rechargement au bout de 6 s quoi qu'il
+       arrive (le SW installe déjà le nouveau cache pendant ce temps). */
+    window.leApplyWebUpdate = function () {
+      if (!('serviceWorker' in navigator)) { location.reload(); return; }
+      navigator.serviceWorker.getRegistration().then(function (reg) {
+        if (!reg) { location.reload(); return; }
+        var done = false;
+        var finish = function () { if (!done) { done = true; location.reload(); } };
+        navigator.serviceWorker.addEventListener('controllerchange', finish, { once: true });
+        if (reg.waiting) { reg.waiting.postMessage('SKIP_WAITING'); }
+        reg.update().catch(function () {}).then(function () {
+          if (reg.waiting) { reg.waiting.postMessage('SKIP_WAITING'); }
+        });
+        setTimeout(finish, 6000);
+      }).catch(function () { location.reload(); });
+    };
+
+    /* ── BANDEAU D'INSTALLATION (web → iPhone/iPad & Android) ── */
+    (function () {
+      'use strict';
+      var KEY = 'le.pwaHintDismissed.v1';
+      var layer = document.getElementById('le-install-layer');
+      var closeBtn = document.getElementById('le-install-close');
+      var titleEl = document.getElementById('le-install-title');
+      var textEl = document.getElementById('le-install-text');
+      var btnEl = document.getElementById('le-install-btn');
+      var deferredPrompt = null;
+
+      function dismissed() {
+        try { return localStorage.getItem(KEY) === '1'; } catch (e) { return false; }
+      }
+      function remember() {
+        try { localStorage.setItem(KEY, '1'); } catch (e) { /* mode privé */ }
+      }
+      function hide() { layer.classList.remove('visible'); }
+      function showIosHint() {
+        titleEl.textContent = "Installer l'app sur ton iPhone";
+        textEl.innerHTML =
+          "Dans <b>Safari</b> : touche l'icône <b>Partager</b> (le carré avec une flèche " +
+          "\u2191), puis <b>\u00ab Sur l'\u00e9cran d'accueil \u00bb</b>. " +
+          "L'app s'ouvrira en plein écran, comme une vraie application.";
+        layer.classList.add('visible');
+      }
+      function showAndroidPrompt() {
+        titleEl.textContent = "Installer l'application";
+        textEl.textContent = "Ajoute le Lycée de l'Excellence à ton écran d'accueil en un appui.";
+        btnEl.textContent = 'Installer';
+        btnEl.style.display = 'inline-block';
+        layer.classList.add('visible');
+      }
+
+      closeBtn.addEventListener('click', function () { remember(); hide(); });
+
+      window.addEventListener('beforeinstallprompt', function (e) {
+        e.preventDefault();
+        deferredPrompt = e;
+        if (!dismissed()) showAndroidPrompt();
+      });
+      btnEl.addEventListener('click', function () {
+        if (!deferredPrompt) return;
+        deferredPrompt.prompt();
+        deferredPrompt.userChoice.finally(function () { remember(); hide(); });
+      });
+      window.addEventListener('appinstalled', function () { remember(); hide(); });
+
+      function isIos() {
+        var ua = window.navigator.userAgent;
+        var ios = /iPad|iPhone|iPod/.test(ua);
+        // iPadOS 13+ se fait passer pour un Mac : il reste tactile.
+        var ipadOs = /Macintosh/.test(ua) && navigator.maxTouchPoints > 1;
+        return ios || ipadOs;
+      }
+      function isStandalone() {
+        if (window.navigator.standalone === true) return true; // iOS installée
+        if (window.matchMedia('(display-mode: standalone)').matches) return true;
+        return false;
+      }
+
+      // On laisse le splash respirer avant de proposer l'installation.
+      if (!dismissed() && !isStandalone()) {
+        if (isIos()) {
+          setTimeout(function () {
+            if (!dismissed() && !isStandalone() && window.matchMedia('(max-width: 950px)').matches) {
+              showIosHint();
+            }
+          }, 4000);
+        }
+        // Android : le bandeau s'affiche quand beforeinstallprompt arrive.
+      }
+    })();
+  </script>
+  <script src="flutter_bootstrap.js" async></script>
+</body>
+</html>
